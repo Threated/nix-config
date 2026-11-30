@@ -16,7 +16,16 @@
       services.pihole-ftl = {
         enable = true;
         package = piholePkgs.pihole-ftl;
-        piholePackage = piholePkgs.pihole;
+        # nixos-raspberrypi's pinned module reads piholePackage.src.src.tag; unstable exposes .src.tag.
+        piholePackage = piholePkgs.pihole.overrideAttrs (old: {
+          passthru = old.passthru // {
+            src =
+              if old.passthru.src ? src then
+                old.passthru.src
+              else
+                old.passthru.src // { src = old.passthru.src; };
+          };
+        });
         openFirewallDNS = true;
         settings = {
           dns = {
