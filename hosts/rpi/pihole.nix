@@ -8,6 +8,10 @@
       };
     in
     {
+      # Use the module matching Pi-hole's packages, keeping the vendor kernel pin.
+      disabledModules = [ "services/networking/pihole-ftl.nix" ];
+      imports = [ "${inputs.nixpkgs}/nixos/modules/services/networking/pihole-ftl.nix" ];
+
       # Free port 53 for Pi-hole while keeping the host's upstream DNS usable.
       services.resolved.settings.Resolve.DNSStubListener = false;
       environment.etc."resolv.conf".source =
