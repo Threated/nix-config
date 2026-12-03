@@ -8,6 +8,10 @@
       };
     in
     {
+      # Use the module matching Pi-hole's packages, keeping the vendor kernel pin.
+      disabledModules = [ "services/networking/pihole-ftl.nix" ];
+      imports = [ "${inputs.nixpkgs}/nixos/modules/services/networking/pihole-ftl.nix" ];
+
       # Free port 53 for Pi-hole while keeping the host's upstream DNS usable.
       services.resolved.settings.Resolve.DNSStubListener = false;
       environment.etc."resolv.conf".source =
@@ -16,16 +20,7 @@
       services.pihole-ftl = {
         enable = true;
         package = piholePkgs.pihole-ftl;
-        # nixos-raspberrypi's pinned module reads piholePackage.src.src.tag; unstable exposes .src.tag.
-        piholePackage = piholePkgs.pihole.overrideAttrs (old: {
-          passthru = old.passthru // {
-            src =
-              if old.passthru.src ? src then
-                old.passthru.src
-              else
-                old.passthru.src // { src = old.passthru.src; };
-          };
-        });
+        piholePackage = piholePkgs.pihole;
         openFirewallDNS = true;
         settings = {
           dns = {
