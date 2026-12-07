@@ -5,7 +5,6 @@
     modules = [
       self.nixosModules.laptop
       self.nixosModules.niri
-      self.nixosModules.rustup
     ];
   };
 
@@ -13,6 +12,7 @@
   # You can place it in a separate file.
   flake.nixosModules.laptop = { pkgs, config, ... }: {
     imports = [
+      self.nixosModules.development
       self.nixosModules.nix-settings
       # Include the results of the hardware scan.
       ./hardware-configuration.nix
@@ -43,8 +43,6 @@
     # Enable networking
     networking.networkmanager.enable = true;
 
-    virtualisation.podman.enable = true;
-
     # Set your time zone.
     time.timeZone = "Europe/Berlin";
 
@@ -71,8 +69,6 @@
       # WLR_NO_HARDWARE_CURSORS = "1";
       # Hint electron apps to use wayland
       NIXOS_OZONE_WL = "1";
-      PKG_CONFIG_PATH = "${pkgs.openssl.dev}/lib/pkgconfig";
-      EDITOR = "vim";
     };
 
     # Configure console keymap
@@ -131,56 +127,19 @@
         "video"
         "wheel"
       ];
-      shell = self.packages.${pkgs.stdenv.hostPlatform.system}.fish;
       packages = with pkgs; [
         firefox
         nautilus
         mission-center
         self.packages.${pkgs.stdenv.hostPlatform.system}.chrome
         discord
-        openssl.dev
-        pkg-config
-        just
-        nodejs
-        clang
-        jq
-        zed-editor
-        neovim
-        inputs.codex-cli-nix.packages.${pkgs.stdenv.hostPlatform.system}.default
-        inputs.antigravity-nix.packages.${pkgs.stdenv.hostPlatform.system}.google-antigravity
-        inputs.antigravity-nix.packages.${pkgs.stdenv.hostPlatform.system}.google-antigravity-cli
-        nil
-        nixd
-        gdb
-        bun
         dolphin-emu
         vlc
-        self.packages.${pkgs.stdenv.hostPlatform.system}.git
-        self.packages.${pkgs.stdenv.hostPlatform.system}.jj
-        self.packages.${pkgs.stdenv.hostPlatform.system}.wezterm
-        self.packages.${pkgs.stdenv.hostPlatform.system}.fish
       ];
-    };
-    environment.shells = [ self.packages.${pkgs.stdenv.hostPlatform.system}.fish ];
-
-    programs.rustup-wild = {
-      enable = true;
-      user = "threated";
     };
 
     # Allow unfree packages
     nixpkgs.config.allowUnfree = true;
-
-    # List packages installed in system profile. To search, run:
-    # $ nix search wget
-    environment.systemPackages = with pkgs; [
-      vim # Do not forget to add an editor to edit configuration.nix! The Nano editor is also installed by default.
-      curl
-      ripgrep
-      bat
-      gh
-      wl-clipboard
-    ];
 
     programs.steam.enable = true;
     # Some programs need SUID wrappers, can be configured further or are

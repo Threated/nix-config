@@ -4,17 +4,14 @@
     modules = [
       self.nixosModules.desktop
       self.nixosModules.niri
-      self.nixosModules.rustup
     ];
   };
 
   flake.nixosModules.desktop =
     { config, pkgs, ... }:
-    let
-      wrapped = self.packages.${pkgs.stdenv.hostPlatform.system};
-    in
     {
       imports = [
+        self.nixosModules.development
         self.nixosModules.nix-settings
         ./hardware-configuration.nix
       ];
@@ -60,32 +57,11 @@
           "video"
           "wheel"
         ];
-        shell = wrapped.fish;
         packages = [
           pkgs.firefox
           pkgs.nautilus
-          pkgs.zed-editor
-          wrapped.chrome
-          wrapped.git
-          wrapped.jj
-          wrapped.wezterm
-          inputs.codex-cli-nix.packages.${pkgs.stdenv.hostPlatform.system}.default
-          inputs.antigravity-nix.packages.${pkgs.stdenv.hostPlatform.system}.google-antigravity
-          inputs.antigravity-nix.packages.${pkgs.stdenv.hostPlatform.system}.google-antigravity-cli
+          self.packages.${pkgs.stdenv.hostPlatform.system}.chrome
         ];
-      };
-      environment.shells = [ wrapped.fish ];
-      environment.systemPackages = with pkgs; [
-        curl
-        gh
-        jq
-        just
-        ripgrep
-        vim
-      ];
-      programs.rustup-wild = {
-        enable = true;
-        user = "threated";
       };
 
       services.openssh.enable = false;
