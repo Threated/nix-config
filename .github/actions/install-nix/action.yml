@@ -1,0 +1,11 @@
+name: Install Nix
+description: Install Nix with the public binary caches used by the hosts
+runs:
+  using: composite
+  steps:
+    - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
+      with:
+        github_access_token: ${{ github.token }}
+        extra_nix_config: |
+          extra-substituters = https://noctalia.cachix.org https://nixos-raspberrypi.cachix.org
+          extra-trusted-public-keys = noctalia.cachix.org-1:pCOR47nnMEo5thcxNDtzWpOxNFQsBRglJzxWPp3dkU4= nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI=

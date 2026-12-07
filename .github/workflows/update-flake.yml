@@ -27,10 +27,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Install Nix
-        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: ./.github/actions/install-nix
 
       - name: Update all flake inputs
         run: |
@@ -48,28 +45,14 @@ jobs:
         timeout-minutes: 15
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          REPAIR_PROMPT: |
-            The flake inputs in this NixOS repository were just updated, and
-            validation failed. The failure log is provided on stdin.
-            Diagnose the failure and make the smallest source changes needed
-            to fix it. Inspect the repository and run Nix commands as needed.
-            Preserve the updated flake.lock and its dependency revisions.
-            Do not edit .github, disable checks, remove host configurations,
-            or bypass failures. Do not commit, push, create PRs, or deploy.
-            Validate your repair with: bash .github/scripts/check-flake.sh
-            Finish with a brief explanation of the cause and your changes.
-        run: |
-          test -n "$GEMINI_API_KEY" || { echo 'GEMINI_API_KEY is missing'; exit 1; }
-          npx --yes @google/gemini-cli@latest \
-            --model gemini-4-hydrogen --approval-mode yolo --skip-trust \
-            --prompt "$REPAIR_PROMPT" < "$RUNNER_TEMP/flake-check.log"
+        run: bash .github/scripts/repair-flake.sh "$RUNNER_TEMP/flake-check.log"
 
       - name: Validate repaired flake
         if: steps.check.outcome == 'failure'
         run: |
-          git diff --exit-code HEAD -- .github
+          git diff --exit-code "$GITHUB_SHA" -- .github
           cmp flake.lock "$RUNNER_TEMP/updated-flake.lock"
-          git reset --mixed HEAD
+          git reset --mixed "$GITHUB_SHA"
           git add --all -- flake.lock flake.nix hosts modules deployment
           bash .github/scripts/check-flake.sh
 
@@ -88,17 +71,7 @@ jobs:
           git -c core.hooksPath=/dev/null commit --allow-empty -m 'chore: update flake inputs'
           git bundle create "$RUNNER_TEMP/flake-update.bundle" HEAD "^$GITHUB_SHA"
 
-          platforms=$(nix eval --json --no-update-lock-file .#nixosConfigurations \
-            --apply 'builtins.mapAttrs (_: host: host.pkgs.stdenv.hostPlatform.system)')
-          matrix=$(jq -ce '
-            {"x86_64-linux": "ubuntu-latest", "aarch64-linux": "ubuntu-24.04-arm"} as $runners
-            | to_entries
-            | if length == 0 then error("The flake exports no NixOS hosts") else . end
-            | {include: map({
-                host: .key,
-                runner: ($runners[.value] // error("No runner for \(.key) on \(.value)"))
-              })}
-          ' <<< "$platforms")
+          matrix=$(bash .github/scripts/host-matrix.sh)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
@@ -118,22 +91,73 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    uses: ./.github/workflows/build-nixos-host.yml
+    with:
+      host: ${{ matrix.host }}
+      runner: ${{ matrix.runner }}
+      revision: ${{ needs.prepare.outputs.revision }}
+      artifact-id: ${{ needs.prepare.outputs.artifact-id }}
+      report-failure: true
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+  repair:
+    name: Review host builds and repair failures
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      revision: ${{ steps.candidate.outputs.revision }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
+      - name: Download host build reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: flake-build-${{ needs.prepare.outputs.artifact-id }}-*
+          path: ${{ runner.temp }}/host-reports
+          merge-multiple: true
+
+      - name: Collect failures
+        id: failures
+        shell: bash
+        env:
+          BUILD_MATRIX: ${{ needs.prepare.outputs.matrix }}
+        run: |
+          log="$RUNNER_TEMP/flake-build-failures.log"
+          hosts=$(jq -er '.include[].host' <<< "$BUILD_MATRIX")
+          while IFS= read -r host; do
+            report="$RUNNER_TEMP/host-reports/$host"
+            outcome=$(cat "$report.outcome")
+            case "$outcome" in
+              success) ;;
+              failure)
+                test -s "$report.log"
+                printf '\n## Host %s\n' "$host" >> "$log"
+                tail -n 250 "$report.log" >> "$log"
+                ;;
+              *) echo "Unexpected build result for $host: $outcome"; exit 1 ;;
+            esac
+          done <<< "$hosts"
+          if [ -s "$log" ]; then
+            echo 'found=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check out the base revision
+        if: steps.failures.outputs.found == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Download the upgrade candidate
+        if: steps.failures.outputs.found == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.prepare.outputs.artifact-id }}
           path: ${{ runner.temp }}
 
       - name: Check out the upgrade candidate
+        if: steps.failures.outputs.found == 'true'
         env:
           CANDIDATE_SHA: ${{ needs.prepare.outputs.revision }}
         run: |
@@ -141,24 +165,76 @@ jobs:
           test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE_SHA"
           git checkout --detach "$CANDIDATE_SHA"
 
-      - name: Install Nix with the host binary caches
-        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-          extra_nix_config: |
-            extra-substituters = https://noctalia.cachix.org https://nixos-raspberrypi.cachix.org
-            extra-trusted-public-keys = noctalia.cachix.org-1:pCOR47nnMEo5thcxNDtzWpOxNFQsBRglJzxWPp3dkU4= nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI=
+      - uses: ./.github/actions/install-nix
+        if: steps.failures.outputs.found == 'true'
 
-      - name: Build the complete NixOS system
+      - name: Repair failed host builds with Gemini
+        if: steps.failures.outputs.found == 'true'
+        timeout-minutes: 15
         env:
-          NIXOS_HOST: ${{ matrix.host }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: bash .github/scripts/repair-flake.sh "$RUNNER_TEMP/flake-build-failures.log"
+
+      - name: Validate and commit the repair
+        id: candidate
+        if: steps.failures.outputs.found == 'true'
+        env:
+          CANDIDATE_SHA: ${{ needs.prepare.outputs.revision }}
+          BUILD_MATRIX: ${{ needs.prepare.outputs.matrix }}
         run: |
-          nix build --no-link --no-update-lock-file -L \
-            ".#nixosConfigurations.\"$NIXOS_HOST\".config.system.build.toplevel"
+          git diff --exit-code "$CANDIDATE_SHA" -- .github flake.lock
+          git reset --mixed "$CANDIDATE_SHA"
+          git add --all -- flake.nix hosts modules deployment
+          if git diff --cached --quiet; then
+            echo 'Gemini did not produce a source repair.'
+            exit 1
+          fi
+          bash .github/scripts/check-flake.sh
+          matrix=$(bash .github/scripts/host-matrix.sh)
+          if [ "$matrix" != "$BUILD_MATRIX" ]; then
+            echo 'The repair changed the NixOS host build matrix.'
+            exit 1
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -c core.hooksPath=/dev/null commit -m 'fix: repair NixOS builds after flake update'
+          git bundle create "$RUNNER_TEMP/flake-build-repair.bundle" HEAD "^$GITHUB_SHA"
+          mv "$RUNNER_TEMP/flake-build-repair.bundle" "$RUNNER_TEMP/flake-update.bundle"
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the repaired candidate
+        if: steps.candidate.outputs.revision != ''
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flake-update-repaired-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/flake-update.bundle
+          if-no-files-found: error
+
+  rebuild:
+    name: Rebuild ${{ matrix.host }} after repair
+    needs: [prepare, repair]
+    if: needs.repair.outputs.revision != ''
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    uses: ./.github/workflows/build-nixos-host.yml
+    with:
+      host: ${{ matrix.host }}
+      runner: ${{ matrix.runner }}
+      revision: ${{ needs.repair.outputs.revision }}
+      artifact-id: ${{ needs.repair.outputs.artifact-id }}
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   publish:
-    needs: [prepare, build]
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: [prepare, repair, rebuild]
+    if: >-
+      !cancelled() &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      needs.repair.result == 'success' &&
+      (needs.repair.outputs.revision == '' || needs.rebuild.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -173,14 +249,14 @@ jobs:
       - name: Download the tested upgrade candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.prepare.outputs.artifact-id }}
+          artifact-ids: ${{ needs.repair.outputs.artifact-id || needs.prepare.outputs.artifact-id }}
           path: ${{ runner.temp }}
 
       - name: Open or update the dependency pull request
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BASE_BRANCH: ${{ github.event.repository.default_branch }}
-          CANDIDATE_SHA: ${{ needs.prepare.outputs.revision }}
+          CANDIDATE_SHA: ${{ needs.repair.outputs.revision || needs.prepare.outputs.revision }}
         run: |
           git fetch --no-tags "$RUNNER_TEMP/flake-update.bundle" HEAD
           test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE_SHA"
@@ -194,7 +270,7 @@ jobs:
 
           pr=$(gh pr list --base "$BASE_BRANCH" --head "$branch" --state open \
             --json number --jq '.[0].number // empty')
-          body="Updates all flake inputs, including any Gemini repairs needed to pass evaluation. All public NixOS host builds passed for commit $CANDIDATE_SHA in [this workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+          body="Updates all flake inputs, including any Gemini repairs needed to pass evaluation and host builds. All public NixOS host builds passed for commit $CANDIDATE_SHA in [this workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
           if [ -z "$pr" ]; then
             gh pr create --base "$BASE_BRANCH" --head "$branch" \
               --title 'chore: update flake inputs' --body "$body"
