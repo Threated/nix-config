@@ -22,18 +22,13 @@ PROMPT
 # Use the CLI from before the upgrade so a broken update cannot break the repair tool.
 cli_revision=$(git show "${GITHUB_SHA:-HEAD}:flake.lock" |
   jq -er '.nodes[.nodes.root.inputs["antigravity-nix"]].locked.rev')
-settings='{
-  "modelProvider": "gemini",
-  "permissions": {
-    "allow": ["read_file(/nix/store)", "command(*)"]
-  }
-}'
 
 jq -cn --arg prompt "$prompt" --rawfile diagnostics "$log_file" \
   '{event: "user", message: {content: ($prompt + "\n\n" + $diagnostics)}}' |
   nix shell --no-update-lock-file \
     "github:jacopone/antigravity-nix/$cli_revision#google-antigravity-cli" \
-    -c agy --settings "$settings" --mode accept-edits --model gemini-4-hydrogen \
+    -c agy --settings '{"modelProvider":"gemini"}' --model gemini-4-hydrogen \
+    --dangerously-skip-permissions \
     --input-format stream-json --output-format stream-json --print-timeout 12m |
   jq --unbuffered -er '
     select(.event == "result")
