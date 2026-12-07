@@ -2,7 +2,7 @@ diff --git a/internal/scripting/lua.go b/internal/scripting/lua.go
 index 750d4c9..0f0ee52 100644
 --- a/internal/scripting/lua.go
 +++ b/internal/scripting/lua.go
-@@ -448,6 +448,12 @@ func registerAPI(L *lua.LState, ctx *uicontext.MainContext) {
+@@ -448,7 +448,13 @@ func registerAPI(L *lua.LState, ctx *uicontext.MainContext) {
  	registerGeneratedActionAPI(L, root, false)
  	registerGeneratedActionAPI(L, builtinRoot, true)
  	registerStateGetter(L, root, ctx, "revisions.inline_describe.content")
@@ -12,6 +12,7 @@ index 750d4c9..0f0ee52 100644
 +	ensureScopeTable(L, root, "diff").RawSetString("refresh", L.NewFunction(func(L *lua.LState) int {
 +		return yieldStep(L, step{cmd: intents.Invoke(intents.DiffRefresh{})})
 +	}))
+ 	registerStateGetter(L, root, ctx, "ui.preview.size")
  	L.SetGlobal("jjui", root)
  
  	// but also expose at the top level for convenience
