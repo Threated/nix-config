@@ -25,6 +25,10 @@
     };
 
     codex-cli-nix.url = "github:sadjow/codex-cli-nix";
+    antigravity-nix = {
+      url = "github:jacopone/antigravity-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
