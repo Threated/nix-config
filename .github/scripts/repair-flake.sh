@@ -25,17 +25,7 @@ cli_revision=$(git show "${GITHUB_SHA:-HEAD}:flake.lock" |
 settings='{
   "modelProvider": "gemini",
   "permissions": {
-    "allow": [
-      "read_file(/nix/store)",
-      "command(nix build)",
-      "command(nix eval)",
-      "command(nix log)",
-      "command(nix derivation show)",
-      "command(nix path-info)",
-      "command(git diff)",
-      "command(git status)",
-      "command(bash .github/scripts/check-flake.sh)"
-    ]
+    "allow": ["read_file(/nix/store)", "command(*)"]
   }
 }'
 
