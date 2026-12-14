@@ -25,6 +25,7 @@
     boot.loader.systemd-boot.enable = true;
     boot.loader.systemd-boot.configurationLimit = 5;
     boot.loader.efi.canTouchEfiVariables = true;
+    boot.kernelPackages = pkgs.linuxPackages_latest;
 
     # Persistent swap and resume configuration for hibernation.
     swapDevices = [
@@ -102,21 +103,11 @@
       enable = true;
       powerOnBoot = true;
     };
-    # Prevent PCIe ASPM/CLKREQ and LPS power-saving from dropping the RTL8852AE
-    # WoWLAN firmware during s2idle suspend/resume.
-    boot.extraModprobeConfig = ''
-      options rtw89_core disable_ps_mode=y
-      options rtw89_pci disable_aspm_l1=y disable_aspm_l1ss=y disable_clkreq=y
-    '';
-
     services.udev.extraRules = ''
       ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="0bda", ATTR{idProduct}=="4852", TEST=="power/control", ATTR{power/control}="on"
-      # Allow the Realtek RTL8852AE Wi-Fi card and its PCIe root port to wake the laptop from s2idle,
-      # and keep both out of D3cold so the WoWLAN firmware stays responsive across sleep.
+      # Allow the Realtek RTL8852AE Wi-Fi card and its PCIe root port to wake the laptop from s2idle.
       ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10ec", ATTR{device}=="0x8852", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
-      ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10ec", ATTR{device}=="0x8852", TEST=="d3cold_allowed", ATTR{d3cold_allowed}="0"
       ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:00:02.2", ATTR{vendor}=="0x1022", ATTR{device}=="0x1634", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
-      ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:00:02.2", ATTR{vendor}=="0x1022", ATTR{device}=="0x1634", TEST=="d3cold_allowed", ATTR{d3cold_allowed}="0"
     '';
 
     # Enable sound with pipewire.
