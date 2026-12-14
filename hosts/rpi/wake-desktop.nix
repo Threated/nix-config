@@ -2,8 +2,8 @@
 {
   flake.nixosModules.rpi = { config, pkgs, ... }:
     let
-      wakeLaptop = pkgs.writeShellApplication {
-        name = "wake-laptop";
+      wakeDesktop = pkgs.writeShellApplication {
+        name = "wake-desktop";
         runtimeInputs = [
           pkgs.coreutils
           pkgs.gawk
@@ -12,15 +12,15 @@
           config.services.tailscale.package
         ];
         text = ''
-          mac="14:5a:fc:00:bc:d3"
-          peer="nixos"
+          mac="8c:b8:7e:f8:67:0e"
+          peer="desktop"
           wait_for_peer=true
 
           case "''${1:-}" in
             --no-wait) wait_for_peer=false ;;
             "") ;;
             *)
-              echo "Usage: wake-laptop [--no-wait]" >&2
+              echo "Usage: wake-desktop [--no-wait]" >&2
               exit 2
               ;;
           esac
@@ -52,6 +52,6 @@
       };
     in
     {
-      environment.systemPackages = [ wakeLaptop ];
+      environment.systemPackages = [ wakeDesktop ];
     };
 }

@@ -21,9 +21,21 @@
         configurationLimit = 5;
       };
       boot.loader.efi.canTouchEfiVariables = true;
+      boot.kernelPackages = pkgs.linuxPackages_latest;
 
       networking.hostName = "desktop";
-      networking.networkmanager.enable = true;
+      networking.networkmanager = {
+        enable = true;
+        # NetworkManager.conf [connection] expects the numeric bitmask (0x8 = magic packet).
+        settings.connection."wifi.wake-on-wlan" = 8;
+      };
+      services.udev.extraRules = ''
+        # Allow the Intel AX210 Wi-Fi card and its PCIe bridge chain to wake the desktop from sleep.
+        ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x8086", ATTR{device}=="0x2725", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
+        ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:02:06.0", ATTR{vendor}=="0x1022", ATTR{device}=="0x43b4", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
+        ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:01:00.2", ATTR{vendor}=="0x1022", ATTR{device}=="0x43b0", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
+        ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:00:01.3", ATTR{vendor}=="0x1022", ATTR{device}=="0x1483", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
+      '';
       time.timeZone = "Europe/Berlin";
       i18n.defaultLocale = "en_US.UTF-8";
       i18n.extraLocaleSettings.LC_TIME = "de_DE.UTF-8";

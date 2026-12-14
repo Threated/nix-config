@@ -36,20 +36,13 @@
     ];
     boot.resumeDevice = "/dev/disk/by-uuid/5c7f9599-da3d-4bc0-b1ef-3c1cd3430cd2";
     boot.kernelParams = [ "resume_offset=204433408" ];
-    systemd.sleep.settings.Sleep = {
-      HibernateDelaySec = "1h";
-      # Keep AC-powered sleep in s2idle so Wake-on-WLAN stays available.
-      HibernateOnACPower = "no";
-    };
+    systemd.sleep.settings.Sleep.HibernateDelaySec = "1h";
 
     networking.hostName = "nixos"; # Define your hostname.
     # networking.wireless.enable = true;  # Enables wireless support via wpa_supplicant.
 
     # Enable networking
-    networking.networkmanager = {
-      enable = true;
-      settings.connection."wifi.wake-on-wlan" = "magic";
-    };
+    networking.networkmanager.enable = true;
 
     # Set your time zone.
     time.timeZone = "Europe/Berlin";
@@ -105,9 +98,6 @@
     };
     services.udev.extraRules = ''
       ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="0bda", ATTR{idProduct}=="4852", TEST=="power/control", ATTR{power/control}="on"
-      # Allow the Realtek RTL8852AE Wi-Fi card and its PCIe root port to wake the laptop from s2idle.
-      ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10ec", ATTR{device}=="0x8852", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
-      ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:00:02.2", ATTR{vendor}=="0x1022", ATTR{device}=="0x1634", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
     '';
 
     # Enable sound with pipewire.
