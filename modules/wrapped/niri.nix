@@ -92,6 +92,8 @@ in
       let
         noctalia = lib.getExe self'.packages.noctalia;
         wezterm = lib.getExe self'.packages.wezterm;
+        jq = lib.getExe pkgs.jq;
+        niriMsg = lib.getExe pkgs.niri;
         # Give directly spawned desktop apps XDG-style systemd scopes so
         # process monitors can associate their cgroups with desktop entries.
         appScopeCommand =
@@ -101,18 +103,52 @@ in
           + " --unit=app-${appId}-$$.scope"
           + " -- ${lib.escapeShellArgs command}";
         # Reuse a live wezterm-gui instance when available to avoid paying for
-        # a fresh Wayland/OpenGL context on every terminal launch.
+        # a fresh Wayland/OpenGL context on every terminal launch. When the
+        # focused window is already WezTerm, inherit its active pane's CWD.
         weztermLaunch = pkgs.writeShellScript "launch-wezterm" ''
           runtime_dir="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          cwd="$HOME"
+          focused_sock=""
+
+          focused_pid="$(${lib.escapeShellArg niriMsg} msg -j focused-window 2>/dev/null \
+            | ${lib.escapeShellArg jq} -r 'select(.app_id == "org.wezfurlong.wezterm") | .pid // empty' 2>/dev/null || true)"
+
+          if [ -n "$focused_pid" ]; then
+            candidate_sock="$runtime_dir/wezterm/gui-sock-$focused_pid"
+            if [ -S "$candidate_sock" ] && kill -0 "$focused_pid" 2>/dev/null; then
+              focused_sock="$candidate_sock"
+              pane_id="$(WEZTERM_UNIX_SOCKET="$focused_sock" ${lib.escapeShellArg wezterm} cli --no-auto-start list-clients --format json 2>/dev/null \
+                | ${lib.escapeShellArg jq} -r '.[0].focused_pane_id // empty' 2>/dev/null || true)"
+              cwd_uri="$(WEZTERM_UNIX_SOCKET="$focused_sock" ${lib.escapeShellArg wezterm} cli --no-auto-start list --format json 2>/dev/null \
+                | ${lib.escapeShellArg jq} -r --argjson pid "''${pane_id:-null}" \
+                  '(if $pid != null then first(.[] | select(.pane_id == $pid)) else empty end // first(.[] | select(.is_active))) | .cwd // empty' 2>/dev/null || true)"
+              if [[ "$cwd_uri" == file://*/* ]]; then
+                decoded="/''${cwd_uri#file://*/}"
+                decoded="''${decoded//\\/\\\\}"
+                decoded="''${decoded//%/\\x}"
+                printf -v decoded '%b' "$decoded"
+                if [ -d "$decoded" ]; then
+                  cwd="$decoded"
+                fi
+              fi
+            fi
+          fi
+
+          if [ -n "$focused_sock" ] && WEZTERM_UNIX_SOCKET="$focused_sock" ${lib.escapeShellArg wezterm} cli --no-auto-start spawn --new-window --cwd "$cwd" >/dev/null 2>&1; then
+            exit 0
+          fi
+
           for sock in "$runtime_dir"/wezterm/gui-sock-*; do
             [ -S "$sock" ] || continue
+            [ "$sock" = "$focused_sock" ] && continue
             pid="''${sock##*-}"
             kill -0 "$pid" 2>/dev/null || continue
-            if WEZTERM_UNIX_SOCKET="$sock" ${lib.escapeShellArg wezterm} cli --no-auto-start spawn --new-window --cwd "$HOME" >/dev/null 2>&1; then
+            if WEZTERM_UNIX_SOCKET="$sock" ${lib.escapeShellArg wezterm} cli --no-auto-start spawn --new-window --cwd "$cwd" >/dev/null 2>&1; then
               exit 0
             fi
           done
-          ${appScopeCommand "org.wezfurlong.wezterm" [ wezterm ]}
+
+          ${appScopeCommand "org.wezfurlong.wezterm" [ wezterm "start" "--cwd" ]} "$cwd"
         '';
       in
       inputs.wrapper-modules.wrappers.niri.wrap {
