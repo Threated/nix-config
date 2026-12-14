@@ -91,14 +91,29 @@ in
     packages.niri =
       let
         noctalia = lib.getExe self'.packages.noctalia;
+        wezterm = lib.getExe self'.packages.wezterm;
         # Give directly spawned desktop apps XDG-style systemd scopes so
         # process monitors can associate their cgroups with desktop entries.
         appScopeCommand =
           appId: command:
           "exec ${lib.getExe' pkgs.systemd "systemd-run"}"
           + " --user --scope --collect --quiet"
-          + " --unit=app-${appId}-$(${lib.getExe' pkgs.systemd "systemd-id128"} new).scope"
+          + " --unit=app-${appId}-$$.scope"
           + " -- ${lib.escapeShellArgs command}";
+        # Reuse a live wezterm-gui instance when available to avoid paying for
+        # a fresh Wayland/OpenGL context on every terminal launch.
+        weztermLaunch = pkgs.writeShellScript "launch-wezterm" ''
+          runtime_dir="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          for sock in "$runtime_dir"/wezterm/gui-sock-*; do
+            [ -S "$sock" ] || continue
+            pid="''${sock##*-}"
+            kill -0 "$pid" 2>/dev/null || continue
+            if WEZTERM_UNIX_SOCKET="$sock" ${lib.escapeShellArg wezterm} cli --no-auto-start spawn --new-window --cwd "$HOME" >/dev/null 2>&1; then
+              exit 0
+            fi
+          done
+          ${appScopeCommand "org.wezfurlong.wezterm" [ wezterm ]}
+        '';
       in
       inputs.wrapper-modules.wrappers.niri.wrap {
       inherit pkgs;
@@ -133,9 +148,7 @@ in
         ];
 
         binds = {
-          "Mod+Return".spawn-sh = appScopeCommand "org.wezfurlong.wezterm" [
-            (lib.getExe self'.packages.wezterm)
-          ];
+          "Mod+Return".spawn = toString weztermLaunch;
           "Mod+D".close-window = { };
           "Mod+Q".close-window = { };
 

@@ -10,12 +10,16 @@
     {
       packages.fish = inputs.wrapper-modules.lib.wrapPackage (
         let
+          starshipInit = pkgs.runCommand "starship-init.fish" { } ''
+            ${lib.getExe self'.packages.starship} init fish --print-full-init \
+              | sed "s|${lib.getExe pkgs.starship}|${lib.getExe self'.packages.starship}|g" > "$out"
+          '';
           conf = ''
             set fish_greeting
             alias lsa "ls -la"
             alias cat "bat"
             alias codey "codex --dangerously-bypass-approvals-and-sandbox"
-            ${lib.getExe self'.packages.starship} init fish | source
+            source ${starshipInit}
           '';
           confFile = pkgs.writeText "config.fish" conf;
         in
