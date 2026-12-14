@@ -281,9 +281,21 @@ in
         };
       packages.git = inputs.wrapper-modules.wrappers.git.wrap {
         inherit pkgs;
-        settings.user = {
-          name = "Threated";
-          email = "jan2001.07@gmail.com";
+        settings = {
+          user = {
+            name = "Threated";
+            email = "jan2001.07@gmail.com";
+          };
+          credential = {
+            "https://github.com".helper = [
+              ""
+              "!${lib.getExe pkgs.gh} auth git-credential"
+            ];
+            "https://gist.github.com".helper = [
+              ""
+              "!${lib.getExe pkgs.gh} auth git-credential"
+            ];
+          };
         };
       };
       packages.jj =
