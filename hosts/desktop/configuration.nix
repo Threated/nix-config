@@ -30,11 +30,16 @@
         settings.connection."wifi.wake-on-wlan" = 8;
       };
       services.udev.extraRules = ''
-        # Allow the Intel AX210 Wi-Fi card and its PCIe bridge chain to wake the desktop from sleep.
+        # Allow the Intel AX210 Wi-Fi card and its PCIe bridge chain to wake the desktop from sleep,
+        # and keep them out of D3cold so the card stays powered for WoWLAN in S3.
         ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x8086", ATTR{device}=="0x2725", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
+        ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x8086", ATTR{device}=="0x2725", TEST=="d3cold_allowed", ATTR{d3cold_allowed}="0"
         ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:02:06.0", ATTR{vendor}=="0x1022", ATTR{device}=="0x43b4", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
+        ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:02:06.0", ATTR{vendor}=="0x1022", ATTR{device}=="0x43b4", TEST=="d3cold_allowed", ATTR{d3cold_allowed}="0"
         ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:01:00.2", ATTR{vendor}=="0x1022", ATTR{device}=="0x43b0", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
+        ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:01:00.2", ATTR{vendor}=="0x1022", ATTR{device}=="0x43b0", TEST=="d3cold_allowed", ATTR{d3cold_allowed}="0"
         ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:00:01.3", ATTR{vendor}=="0x1022", ATTR{device}=="0x1483", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
+        ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:00:01.3", ATTR{vendor}=="0x1022", ATTR{device}=="0x1483", TEST=="d3cold_allowed", ATTR{d3cold_allowed}="0"
       '';
       time.timeZone = "Europe/Berlin";
       i18n.defaultLocale = "en_US.UTF-8";
@@ -46,6 +51,7 @@
       hardware.graphics.enable = true;
       hardware.nvidia = {
         modesetting.enable = true;
+        powerManagement.enable = true;
         open = false;
         package = config.boot.kernelPackages.nvidiaPackages.legacy_580;
       };
