@@ -22,7 +22,8 @@
       };
       boot.loader.timeout = 0;
       boot.loader.efi.canTouchEfiVariables = true;
-      boot.kernelPackages = pkgs.linuxPackages_latest;
+      # Use the default LTS kernel for compatibility with nvidiaPackages.legacy_580.
+      boot.kernelPackages = pkgs.linuxPackages;
 
       networking.hostName = "desktop";
       networking.networkmanager.enable = true;
